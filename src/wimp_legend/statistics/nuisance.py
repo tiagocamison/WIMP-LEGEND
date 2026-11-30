@@ -1,5 +1,5 @@
 """Callback-based binned Poisson profiling, independent of the physics model."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from numbers import Integral, Real
 from types import MappingProxyType
 from typing import Mapping
@@ -149,14 +149,31 @@ class ProfiledBinnedPoisson:
         result = self.expected_counts(mu, theta)
         return None if result is None else counts(result, 'expected counts')
 
-    def _objective(self, n, mu, theta):
+    def _penalty_value(self, theta):
+        return 0. if self.penalty is None else _real(self.penalty(theta), 'penalty', allow_inf=True)
+
+    def _penalty_origin(self, starts):
+        # Use one origin for every fit in a likelihood ratio. A built-in
+        # Gaussian already computes its penalty relative to its own center.
+        if self.penalty is None or isinstance(self.penalty, GaussianPenalty):
+            return 0.
+        seeds = (self._theta(p.nominal for p in self.parameters),
+                 self._theta(p.initial for p in self.parameters))
+        for theta in (*seeds, *(self._theta(theta[p.name] for p in self.parameters)
+                               for _, theta in starts
+                               if set(theta) == {p.name for p in self.parameters})):
+            value = self._penalty_value(theta)
+            if np.isfinite(value):
+                return value
+        raise ValueError('custom penalty needs a finite reference at a nominal, initial, or extra start')
+
+    def _objective(self, n, mu, theta, origin):
         means = self._means(mu, theta)
         if means is None:
             return np.inf
         if means.shape != n.shape:
             raise ValueError('observed and expected bin counts must have identical shapes')
-        penalty = 0. if self.penalty is None else _real(self.penalty(theta), 'penalty', allow_inf=True)
-        return _poisson_deviance(n, means)+penalty
+        return _poisson_deviance(n, means)+(self._penalty_value(theta)-origin)
 
     @staticmethod
     def _observed(observed):
@@ -165,7 +182,7 @@ class ProfiledBinnedPoisson:
             raise ValueError('observed counts exceed exact integer float precision')
         return n
 
-    def _fit(self, n, mu, starts, warm=None):
+    def _fit(self, n, mu, starts, origin, warm=None):
         free = tuple(i for i,p in enumerate(self.parameters)
                      if p.bounds[0] is None or p.bounds[0] != p.bounds[1])
         bounds = ([(0., None)] if mu is None else []) + [self.parameters[i].bounds for i in free]
@@ -194,7 +211,7 @@ class ProfiledBinnedPoisson:
         def objective(x):
             nonlocal evaluations
             evaluations += 1
-            return self._objective(n, *unpack(x))
+            return self._objective(n, *unpack(x), origin)
 
         if not bounds:
             value = objective(())
@@ -210,6 +227,28 @@ class ProfiledBinnedPoisson:
                 raise ValueError('objective outside supported numerical range')
             return value
 
+        def seed_locally_checked(point, loss):
+            # Powell can step over a narrow feasible basin or a boundary.
+            # Require feasible probes and no descent at two local scales
+            # before accepting a retained seed from a successful search.
+            for j, (lo, hi) in enumerate(bounds):
+                for fraction in (1e-6, 1e-4):
+                    feasible = False
+                    for sign in (-1., 1.):
+                        probe = np.array(point)
+                        probe[j] = np.clip(point[j]+sign*fraction*max(1., abs(point[j])),
+                                           -np.inf if lo is None else lo,
+                                           np.inf if hi is None else hi)
+                        if probe[j] == point[j]:
+                            continue
+                        trial = objective(probe)
+                        feasible |= bool(np.isfinite(trial))
+                        if trial < loss-1e-10:
+                            return False
+                    if not feasible:
+                        return False
+            return True
+
         best, value, success, message = None, np.inf, False, 'no finite likelihood'
         visited = set()
         for strength, theta in seeds:
@@ -222,9 +261,14 @@ class ProfiledBinnedPoisson:
                               options={'maxiter': self.maxiter, 'xtol': 1e-10, 'ftol': 1e-12})
             candidate, loss = (result.x, result.fun) if result.fun < seed_value else (x, seed_value)
             ok = bool(result.success and loss < sentinel and result.fun-loss <= 1e-8)
+            status = str(result.message)
+            if result.success and loss < sentinel and not ok:
+                ok = seed_locally_checked(x, loss)
+                status = ('retained seed passed local feasible probes' if ok else
+                          'retained seed failed local feasible probes; rescale or provide better starts')
             if best is None or loss < value or (loss == value and ok and not success):
                 best, value, success = np.asarray(candidate), float(loss), ok
-                message = str(result.message) if loss < sentinel else 'no finite likelihood'
+                message = status if loss < sentinel else 'no finite likelihood'
         flat = []
         labels = (['mu'] if mu is None else []) + [self.parameters[i].name for i in free]
         if success:
@@ -249,18 +293,26 @@ class ProfiledBinnedPoisson:
         conditional fits. Flat-coordinate diagnostics do not detect all ridges.
         """
         fixed = None if mu is None else scalar(mu, 'mu')
-        return self._fit(self._observed(observed), fixed, starts)
+        return self._fit_report(self._observed(observed), fixed, starts)
+
+    def _fit_report(self, n, mu, starts):
+        starts = tuple(starts)
+        origin = self._penalty_origin(starts)
+        fit = self._fit(n, mu, starts, origin)
+        # Preserve the public absolute deviance. Profile differences are
+        # computed on the centered scale, never from these reported values.
+        return replace(fit, deviance=fit.deviance+origin)
 
     @staticmethod
     def _require(fit):
         if not fit.converged:
             raise RuntimeError(f'profile fit failed: {fit.status}')
 
-    def _q(self, mu, n, best, starts):
+    def _q(self, mu, n, best, starts, origin):
         self._require(best)
         if mu <= best.mu_hat:
             return 0.
-        conditional = self._fit(n, mu, starts, warm=best)
+        conditional = self._fit(n, mu, starts, origin, warm=best)
         self._require(conditional)
         q = conditional.deviance-best.deviance
         if q < -1e-8:
@@ -270,15 +322,25 @@ class ProfiledBinnedPoisson:
     def q_mu(self, mu, observed, *, starts=()):
         mu = scalar(mu, 'mu')
         n, starts = self._observed(observed), tuple(starts)
-        return self._q(mu, n, self._fit(n, None, starts), starts)
+        origin = self._penalty_origin(starts)
+        return self._q(mu, n, self._fit(n, None, starts, origin), starts, origin)
 
     def _limit(self, n, cl, kind, starts):
         cl, starts = confidence(cl, asymptotic=True), tuple(starts)
-        best = self._fit(n, None, starts)
+        origin = self._penalty_origin(starts)
+        best = self._fit(n, None, starts, origin)
         self._require(best)
         threshold = float(norm.ppf(cl))**2
-        limit = self.root_policy.crossing(lambda mu: self._q(mu, n, best, starts)-threshold,
-                                          lower=best.mu_hat, initial=self.mu_initial)
+        def residual(mu):
+            return self._q(mu, n, best, starts, origin)-threshold
+
+        # A fixed absolute tolerance in mu is not invariant under a change
+        # of units. Use relative strength resolution and certify q itself.
+        policy = replace(self.root_policy, xtol=float(np.nextafter(0., 1.)))
+        limit = policy.crossing(residual, lower=best.mu_hat, initial=self.mu_initial)
+        if abs(residual(limit)) > 1e-8*threshold:
+            raise RuntimeError('profile crossing failed likelihood-ratio residual check; '
+                               'inspect continuity and fit accuracy')
         return LimitResult(limit, 'binned_poisson_profile_nuisance',
                            'one-sided q_mu=z_CL^2, mu_hat>=0', cl, kind,
                            'asymptotic one-sided profile likelihood', 'asymptotic_unvalidated',
@@ -302,13 +364,14 @@ class ProfiledBinnedPoisson:
         Returns the same ProfileFitResult as fit(), with the same starts format.
         """
         fixed = None if mu is None else scalar(mu, 'mu')
-        return self._fit(self._asimov_counts(), fixed, starts)
+        return self._fit_report(self._asimov_counts(), fixed, starts)
 
     def q_mu_asimov(self, mu, *, starts=()):
         """One-sided q_mu on the nominal background-only Asimov dataset."""
         mu = scalar(mu, 'mu')
         n, starts = self._asimov_counts(), tuple(starts)
-        return self._q(mu, n, self._fit(n, None, starts), starts)
+        origin = self._penalty_origin(starts)
+        return self._q(mu, n, self._fit(n, None, starts, origin), starts, origin)
 
     def expected_upper_limit(self, *, confidence_level=.90, starts=()):
         """Use the fractional Asimov counts at mu=0 and nominal nuisance values."""

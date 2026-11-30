@@ -174,3 +174,40 @@ def test_asimov_invalid_nominal_model_rejected_consistently():
                  model.expected_upper_limit):
         with pytest.raises(ValueError, match='nominal background-only model'):
             call()
+
+
+@pytest.mark.parametrize('scale', (1e-9, 1., 1e9, 1e12))
+def test_asimov_limit_respects_signal_units_and_penalty_origin(scale):
+    from scipy.stats import norm
+
+    plain = ProfiledBinnedPoisson(lambda mu, t: [2.5+mu])
+    model = ProfiledBinnedPoisson(lambda mu, t: [2.5+scale*mu],
+                                  penalty=lambda t: 1e16, mu_initial=1/scale)
+    fit = model.fit_asimov()
+    assert fit.converged
+    assert scale*fit.mu_hat == pytest.approx(0., abs=1e-12)
+    assert fit.deviance == 1e16  # The public deviance retains the penalty origin.
+    limit = model.expected_upper_limit()
+    assert scale*limit.mu_upper == pytest.approx(plain.expected_upper_limit().mu_upper, rel=1e-8)
+    assert model.q_mu_asimov(limit.mu_upper) == pytest.approx(norm.ppf(.9)**2, rel=1e-8)
+
+
+def test_asimov_limit_rejects_jump_over_profile_threshold():
+    model = ProfiledBinnedPoisson(lambda mu, t: [2.5 if mu < 1 else 10.])
+    with pytest.raises(RuntimeError, match='likelihood-ratio residual'):
+        model.expected_upper_limit()
+
+
+def test_local_check_accepts_exact_seed_in_disconnected_penalty_domain():
+    def penalty(theta):
+        x = theta['x']
+        if abs(x-1) < .05:
+            return (x-1)**2
+        if abs(x-3) < .05:
+            return 2+(x-3)**2
+        return np.inf
+
+    model = ProfiledBinnedPoisson(lambda mu, t: [2.5+mu],
+                                  [NuisanceParameter('x', 3., bounds=(.9, 3.1))], penalty)
+    fitted = model.fit_asimov(0., starts=[(0., {'x': 1.})])
+    assert fitted.converged and fitted.theta_hat['x'] == 1. and fitted.deviance == 0.

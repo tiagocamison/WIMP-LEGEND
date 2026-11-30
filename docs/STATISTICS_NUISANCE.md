@@ -98,3 +98,30 @@ including with fractional nominal counts, and that observed-data methods
 still reject those counts. When the best-fit signal strength is positive,
 verify that the statistic is zero below it even if the conditional deviance
 is higher.
+
+## Numerical checks after the independent audit
+
+The nuisance backend checks that the returned upper crossing satisfies the
+likelihood-ratio equation to a relative residual of $10^{-8}$. Its root
+solver uses relative resolution in signal strength rather than the shared
+absolute `RootPolicy.xtol`; the other policy settings still apply. A jump
+over the threshold or an unresolved crossing raises instead of returning a
+converged limit. The legacy backends and statistical threshold are unchanged.
+
+Custom penalties are centered internally at the first finite nominal, initial,
+or extra-start penalty. This common shift cancels in the profile. The public
+fit deviance retains its original definition; use the public profile methods
+for differences to avoid subtracting large deviances. If the callback itself
+rounds away small variations by adding a large constant, remove that constant
+in the callback.
+
+If a successful Powell run returns a worse point than its seed, the fitter
+can retain the seed after checking for descent with feasible coordinate
+probes. The fit status identifies this check. It does not establish a global
+minimum or exclude correlated descent directions.
+
+Tester: replay both strict test files from
+[the independent audit](https://github.com/tiagocamison/WIMP-LEGEND/commit/ec6acaccbf63705bc80ce001b63a63566a660009)
+against this branch, alongside the repository statistics tests. In particular,
+verify the $10^{12}$ rescaling, the $10^{16}$ penalty offset, and both
+retained-seed cases. The previous coverage and optimizer-cost caveats remain.
