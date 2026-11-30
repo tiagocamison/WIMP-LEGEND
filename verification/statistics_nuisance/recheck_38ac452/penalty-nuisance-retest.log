@@ -1,0 +1,24 @@
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+___ test_centering_preserves_profile_when_penalty_minimum_is_far_from_origin ___
+nuisance-recheck/test_penalty_origin.py:25: in test_centering_preserves_profile_when_penalty_minimum_is_far_from_origin
+    assert model().q_mu_asimov(2.) == pytest.approx(analytic_profile(2.), abs=1e-9)
+E   assert 2.0 == 1.0610666754894047 ± 1.0e-09
+E     
+E     comparison failed
+E     Obtained: 2.0
+E     Expected: 1.0610666754894047 ± 1.0e-09
+________________ test_centering_preserves_smooth_upper_crossing ________________
+nuisance-recheck/test_penalty_origin.py:32: in test_centering_preserves_smooth_upper_crossing
+    result = fit.expected_upper_limit()
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+nuisance-retest/src/wimp_legend/statistics/nuisance.py:378: in expected_upper_limit
+    return self._limit(self._asimov_counts(), confidence_level, 'expected_asimov', starts)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+nuisance-retest/src/wimp_legend/statistics/nuisance.py:342: in _limit
+    raise RuntimeError('profile crossing failed likelihood-ratio residual check; '
+E   RuntimeError: profile crossing failed likelihood-ratio residual check; inspect continuity and fit accuracy
+=========================== short test summary info ============================
+FAILED nuisance-recheck/test_penalty_origin.py::test_centering_preserves_profile_when_penalty_minimum_is_far_from_origin
+FAILED nuisance-recheck/test_penalty_origin.py::test_centering_preserves_smooth_upper_crossing
+2 failed in 0.98s
