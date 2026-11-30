@@ -1,0 +1,39 @@
+..................FFF.F                                                  [100%]
+=================================== FAILURES ===================================
+________ test_additive_penalty_offset_does_not_change_likelihood_ratio _________
+nuisance-evidence/test_nuisance_independent.py:155: in test_additive_penalty_offset_does_not_change_likelihood_ratio
+    assert shifted.q_mu_asimov(2.) == pytest.approx(model.q_mu_asimov(2.),abs=1e-9)
+E   assert 2.0 == 1.0610666754894047 ± 1.0e-09
+E     
+E     comparison failed
+E     Obtained: 2.0
+E     Expected: 1.0610666754894047 ± 1.0e-09
+____________ test_rescaled_strength_hits_requested_profile_crossing ____________
+nuisance-evidence/test_nuisance_independent.py:163: in test_rescaled_strength_hits_requested_profile_crossing
+    assert scaled.q_mu_asimov(limit.mu_upper) == pytest.approx(threshold(.9),abs=1e-8)
+E   assert 0.0 == 1.6423744151498172 ± 1.0e-08
+E     
+E     comparison failed
+E     Obtained: 0.0
+E     Expected: 1.6423744151498172 ± 1.0e-08
+________ test_exact_nominal_mle_does_not_report_unsuccessful_optimizer _________
+nuisance-evidence/test_nuisance_independent.py:171: in test_exact_nominal_mle_does_not_report_unsuccessful_optimizer
+    assert best.converged, best.status
+E   AssertionError: Optimization terminated successfully.
+E   assert False
+E    +  where False = ProfileFitResult(mu_hat=0.0, theta_hat=mappingproxy({}), deviance=0.0, converged=False, status='Optimization terminated successfully.', evaluations=345, locally_flat=()).converged
+________________ test_finite_custom_domain_feasible_multistart _________________
+nuisance-evidence/test_nuisance_independent.py:205: in test_finite_custom_domain_feasible_multistart
+    assert local.deviance == pytest.approx(2.)
+E   assert 0.0 == 2.0 ± 2.0e-06
+E     
+E     comparison failed
+E     Obtained: 0.0
+E     Expected: 2.0 ± 2.0e-06
+- generated xml file: /workspace/scratch/eddf7071c5b4/nuisance-evidence/cases.xml -
+=========================== short test summary info ============================
+FAILED nuisance-evidence/test_nuisance_independent.py::test_additive_penalty_offset_does_not_change_likelihood_ratio
+FAILED nuisance-evidence/test_nuisance_independent.py::test_rescaled_strength_hits_requested_profile_crossing
+FAILED nuisance-evidence/test_nuisance_independent.py::test_exact_nominal_mle_does_not_report_unsuccessful_optimizer
+FAILED nuisance-evidence/test_nuisance_independent.py::test_finite_custom_domain_feasible_multistart
+4 failed, 19 passed in 70.78s (0:01:10)

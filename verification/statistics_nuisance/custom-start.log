@@ -1,0 +1,11 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_____________ test_exact_feasible_custom_start_reports_convergence _____________
+nuisance-evidence/test_nuisance_start_regression.py:26: in test_exact_feasible_custom_start_reports_convergence
+    assert seeded.converged, seeded.status
+E   AssertionError: Optimization terminated successfully.
+E   assert False
+E    +  where False = ProfileFitResult(mu_hat=0.0, theta_hat=mappingproxy({'x': 1.0}), deviance=0.0, converged=False, status='Optimization terminated successfully.', evaluations=53, locally_flat=()).converged
+=========================== short test summary info ============================
+FAILED nuisance-evidence/test_nuisance_start_regression.py::test_exact_feasible_custom_start_reports_convergence
+1 failed in 0.95s

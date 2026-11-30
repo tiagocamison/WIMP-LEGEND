@@ -1,0 +1,21 @@
+{
+  "source_commit": "95ce5aee55cfc082c9815eacf365afeabd37fd64",
+  "source_tree": "b8b3d070ea32c2b5f62628f951ff751b8168a68f",
+  "authority": "User request for independent verification and publication",
+  "verdict": "FAIL for unrestricted upper-limit API; ordinary-scale tested cases verified",
+  "repository_pass": 74,
+  "independent_pass": 20,
+  "independent_fail": 4,
+  "next_action": "Coder correction and independent replay",
+  "files_sha256": {
+    "REPORT.md": "8f12b70955006cfade09085e3fe26732444f92fd8820881f61fc26f2e35c8ffe",
+    "test_nuisance_independent.py": "8737e7bd0374bf0000bb6256d3f9da4e166220f65b3454590fc8f111d476da6d",
+    "test_nuisance_start_regression.py": "7d4233152d6e3936cbf2f698e45e35fdbd7c939bf3ed55043c562ce9fc83b4ee",
+    "repository.log": "120c16055f9ac6bbe88282cbe6f7ba30ff02e224421d3e88b0d84f943c0ca788",
+    "independent.log": "467bdc1ab354e552195e555607f6c3b1200a04594329299277ebbb3f48cd8152",
+    "custom-start.log": "2b287ad3402ed45aab03ccededb82f5aae8868872140ba9392e7ce84523aa376",
+    "cases.xml": "566226f9d5f335aac942e1528526109187e57f6176cc390699cda804a293fc13",
+    "initial-run.log": "1e66c483d1fcc98717ad7c7e25baa7898fb563d4c68c35754e2954abfaaa6ce5",
+    "second-run.log": "e2e332fbd9a92fc888c136dbc41adce5e8824addbe4b116ae03a6e2495e5a2ec"
+  }
+}
