@@ -211,3 +211,21 @@ def test_local_check_accepts_exact_seed_in_disconnected_penalty_domain():
                                   [NuisanceParameter('x', 3., bounds=(.9, 3.1))], penalty)
     fitted = model.fit_asimov(0., starts=[(0., {'x': 1.})])
     assert fitted.converged and fitted.theta_hat['x'] == 1. and fitted.deviance == 0.
+
+
+def test_stiff_penalty_refit_preserves_count_sensitive_nuisance():
+    # x has a stiff penalty but does not affect the spectrum. y affects both.
+    # At mu=2, the conditional y score is 1 - 2.5/(4.5+y) + y = 0.
+    model = ProfiledBinnedPoisson(
+        lambda mu, t: [2.5+mu+t['y']],
+        [NuisanceParameter('x', 1., bounds=(-2., 2.)),
+         NuisanceParameter('y', 0., bounds=(-1., 1.))],
+        penalty=lambda t: 1e16*t['x']**2+t['y']**2,
+    )
+    y = (-5.5+np.sqrt(5.5**2-8.))/2
+    expected_q = 2*(2+y-2.5*np.log1p((2+y)/2.5))+y*y
+    fit = model.fit_asimov(2.)
+    assert fit.converged
+    assert fit.theta_hat['x'] == pytest.approx(0., abs=1e-12)
+    assert fit.theta_hat['y'] == pytest.approx(y, abs=1e-7)
+    assert model.q_mu_asimov(2.) == pytest.approx(expected_q, abs=1e-9)

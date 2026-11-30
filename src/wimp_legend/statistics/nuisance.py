@@ -1,5 +1,6 @@
 """Callback-based binned Poisson profiling, independent of the physics model."""
 from dataclasses import dataclass, replace
+from math import fsum, ulp
 from numbers import Integral, Real
 from types import MappingProxyType
 from typing import Mapping
@@ -153,8 +154,8 @@ class ProfiledBinnedPoisson:
         return 0. if self.penalty is None else _real(self.penalty(theta), 'penalty', allow_inf=True)
 
     def _penalty_origin(self, starts):
-        # Use one origin for every fit in a likelihood ratio. A built-in
-        # Gaussian already computes its penalty relative to its own center.
+        # Starting origin for optimization, not part of the likelihood ratio.
+        # A built-in Gaussian already uses its own center.
         if self.penalty is None or isinstance(self.penalty, GaussianPenalty):
             return 0.
         seeds = (self._theta(p.nominal for p in self.parameters),
@@ -167,13 +168,17 @@ class ProfiledBinnedPoisson:
                 return value
         raise ValueError('custom penalty needs a finite reference at a nominal, initial, or extra start')
 
-    def _objective(self, n, mu, theta, origin):
+    def _terms(self, n, mu, theta):
         means = self._means(mu, theta)
         if means is None:
-            return np.inf
+            return np.inf, 0.
         if means.shape != n.shape:
             raise ValueError('observed and expected bin counts must have identical shapes')
-        return _poisson_deviance(n, means)+(self._penalty_value(theta)-origin)
+        return _poisson_deviance(n, means), self._penalty_value(theta)
+
+    def _objective(self, n, mu, theta, origin):
+        poisson, penalty = self._terms(n, mu, theta)
+        return poisson+(penalty-origin)
 
     @staticmethod
     def _observed(observed):
@@ -183,6 +188,24 @@ class ProfiledBinnedPoisson:
         return n
 
     def _fit(self, n, mu, starts, origin, warm=None):
+        evaluations = 0
+        for _ in range(4):
+            fit = self._fit_once(n, mu, starts, origin, warm)
+            evaluations += fit.evaluations
+            if not np.isfinite(fit.deviance):
+                return replace(fit, evaluations=evaluations)
+            poisson, penalty = self._terms(n, fit.mu_hat, fit.theta_hat)
+            evaluations += 1
+            report = replace(fit, deviance=fsum((poisson, penalty)), evaluations=evaluations)
+            # A distant reference can hide improvements in the objective even
+            # when the penalty callback resolves them. Refit, not just re-score.
+            if ulp(penalty-origin) <= 1e-10:
+                return report
+            origin, warm = penalty, fit
+        return replace(report, converged=False,
+                       status='penalty scale unresolved after rebasing; rescale the model or provide better starts')
+
+    def _fit_once(self, n, mu, starts, origin, warm):
         free = tuple(i for i,p in enumerate(self.parameters)
                      if p.bounds[0] is None or p.bounds[0] != p.bounds[1])
         bounds = ([(0., None)] if mu is None else []) + [self.parameters[i].bounds for i in free]
@@ -298,10 +321,7 @@ class ProfiledBinnedPoisson:
     def _fit_report(self, n, mu, starts):
         starts = tuple(starts)
         origin = self._penalty_origin(starts)
-        fit = self._fit(n, mu, starts, origin)
-        # Preserve the public absolute deviance. Profile differences are
-        # computed on the centered scale, never from these reported values.
-        return replace(fit, deviance=fit.deviance+origin)
+        return self._fit(n, mu, starts, origin)
 
     @staticmethod
     def _require(fit):
@@ -314,7 +334,9 @@ class ProfiledBinnedPoisson:
             return 0.
         conditional = self._fit(n, mu, starts, origin, warm=best)
         self._require(conditional)
-        q = conditional.deviance-best.deviance
+        conditional_poisson, conditional_penalty = self._terms(n, mu, conditional.theta_hat)
+        best_poisson, best_penalty = self._terms(n, best.mu_hat, best.theta_hat)
+        q = fsum((conditional_poisson, -best_poisson, conditional_penalty, -best_penalty))
         if q < -1e-8:
             raise RuntimeError('conditional fit improved on global fit; provide better starts')
         return max(0., q)

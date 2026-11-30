@@ -108,12 +108,16 @@ absolute `RootPolicy.xtol`; the other policy settings still apply. A jump
 over the threshold or an unresolved crossing raises instead of returning a
 converged limit. The legacy backends and statistical threshold are unchanged.
 
-Custom penalties are centered internally at the first finite nominal, initial,
-or extra-start penalty. This common shift cancels in the profile. The public
-fit deviance retains its original definition; use the public profile methods
-for differences to avoid subtracting large deviances. If the callback itself
-rounds away small variations by adding a large constant, remove that constant
-in the callback.
+Optimization starts with the first finite custom penalty at a nominal, initial,
+or extra start. If the centered penalty at the fitted point loses numerical
+resolution, the fitter rebases at that point and refits. If resolution remains
+insufficient after bounded retries, the fit reports failure. The profile
+combines Poisson and penalty contributions separately, so it is independent
+of the optimization reference, even when different fits use different
+references. The public deviance retains its original definition; use the
+profile methods instead of subtracting potentially large reported deviances.
+A callback that has already rounded away variations by adding a large
+constant must remove that constant itself.
 
 If a successful Powell run returns a worse point than its seed, the fitter
 can retain the seed after checking for descent with feasible coordinate
@@ -125,3 +129,8 @@ Tester: replay both strict test files from
 against this branch, alongside the repository statistics tests. In particular,
 verify the $10^{12}$ rescaling, the $10^{16}$ penalty offset, and both
 retained-seed cases. The previous coverage and optimizer-cost caveats remain.
+
+Also replay both analytic stiff-penalty reproductions in
+[the recheck](https://github.com/tiagocamison/WIMP-LEGEND/blob/7d6e9293d1d56d1a4d7076491dc83d45021c5563/verification/statistics_nuisance/recheck_38ac452/RECHECK.md).
+The repository regression adds a second nuisance that affects the counts, to
+check that rebasing improves the fit itself as well as the profile evaluation.
