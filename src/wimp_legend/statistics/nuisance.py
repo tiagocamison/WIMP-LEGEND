@@ -289,9 +289,27 @@ class ProfiledBinnedPoisson:
     def observed_upper_limit(self, observed, *, confidence_level=.90, starts=()):
         return self._limit(self._observed(observed), confidence_level, 'observed', starts)
 
-    def expected_upper_limit(self, *, confidence_level=.90, starts=()):
-        """Use the fractional Asimov counts at mu=0 and nominal nuisance values."""
+    def _asimov_counts(self):
         n = self._means(0., self._theta(p.nominal for p in self.parameters))
         if n is None:
             raise ValueError('nominal background-only model is outside the count domain')
-        return self._limit(n, confidence_level, 'expected_asimov', starts)
+        return n
+
+    def fit_asimov(self, mu=None, *, starts=()):
+        """Fit fractional background-only counts at nominal nuisance values.
+
+        Omit mu for the global fit, or supply it for a conditional fit.
+        Returns the same ProfileFitResult as fit(), with the same starts format.
+        """
+        fixed = None if mu is None else scalar(mu, 'mu')
+        return self._fit(self._asimov_counts(), fixed, starts)
+
+    def q_mu_asimov(self, mu, *, starts=()):
+        """One-sided q_mu on the nominal background-only Asimov dataset."""
+        mu = scalar(mu, 'mu')
+        n, starts = self._asimov_counts(), tuple(starts)
+        return self._q(mu, n, self._fit(n, None, starts), starts)
+
+    def expected_upper_limit(self, *, confidence_level=.90, starts=()):
+        """Use the fractional Asimov counts at mu=0 and nominal nuisance values."""
+        return self._limit(self._asimov_counts(), confidence_level, 'expected_asimov', starts)

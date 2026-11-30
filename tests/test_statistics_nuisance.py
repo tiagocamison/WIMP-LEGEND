@@ -119,3 +119,58 @@ def test_bad_callback_shape_and_invalid_domain():
     excluded = ProfiledBinnedPoisson(lambda mu, t: None if mu < 1 else [mu])
     assert not excluded.fit([1], mu=0).converged
     assert excluded.fit([1]).mu_hat == pytest.approx(1)
+
+
+def test_asimov_public_fit_and_profile_match_analytic_solution_and_limit():
+    from scipy.stats import norm
+
+    # Data are [2.5, 2.5], generated at nominal b (not initial b).
+    model = ProfiledBinnedPoisson(
+        lambda mu, t: [mu+t['b'], t['b']],
+        [NuisanceParameter('b', 2.5, 1., (0., None))],
+    )
+    best = model.fit_asimov()
+    assert best.converged and best.evaluations > 0 and best.status
+    assert best.mu_hat == pytest.approx(0, abs=1e-8)
+    assert best.theta_hat['b'] == pytest.approx(2.5)
+    assert best.deviance == pytest.approx(0, abs=1e-12)
+    for mu in (0., 1., 3.):
+        conditional = model.fit_asimov(mu)
+        # Solve 2 = 2.5/(mu+b) + 2.5/b.
+        b = (2.5-mu+np.hypot(2.5, mu))/2
+        means = np.array([mu+b, b])
+        deviance = 2*np.sum(means-2.5-2.5*np.log(means/2.5))
+        assert conditional.converged and conditional.evaluations > 0
+        assert conditional.mu_hat == mu
+        assert conditional.theta_hat['b'] == pytest.approx(b)
+        assert conditional.deviance == pytest.approx(deviance, abs=1e-10)
+        assert model.q_mu_asimov(mu) == pytest.approx(deviance, abs=1e-10)
+    limit = model.expected_upper_limit()
+    assert limit.reference_counts == (2.5, 2.5)
+    assert model.q_mu_asimov(limit.mu_upper) == pytest.approx(norm.ppf(.9)**2)
+
+    for call in (model.fit, model.observed_upper_limit,
+                 lambda data: model.q_mu(1., data)):
+        with pytest.raises(ValueError, match='integers'):
+            call(limit.reference_counts)
+
+
+def test_asimov_one_sided_statistic_with_positive_global_best_fit():
+    # Nominal b=2 generates n=2. Prefer b=1 independently so mu_hat=1.
+    model = ProfiledBinnedPoisson(
+        lambda mu, t: [mu+t['b']],
+        [NuisanceParameter('b', 2., bounds=(0., None))],
+        GaussianPenalty.independent({'b': 1.}, {'b': .5}),
+    )
+    assert model.fit_asimov().mu_hat == pytest.approx(1.)
+    assert model.fit_asimov(.5).deviance > 0
+    assert model.q_mu_asimov(.5) == 0.
+    assert model.q_mu_asimov(2.) > 0.
+
+
+def test_asimov_invalid_nominal_model_rejected_consistently():
+    model = ProfiledBinnedPoisson(lambda mu, t: None if mu == 0 else [mu])
+    for call in (model.fit_asimov, lambda: model.q_mu_asimov(1.),
+                 model.expected_upper_limit):
+        with pytest.raises(ValueError, match='nominal background-only model'):
+            call()

@@ -59,6 +59,27 @@ The root finder assumes a single upper crossing, and the asymptotic
 calibration is not validated for sparse counts, boundaries, or weak
 identifiability. No coverage claim is made.
 
+## Inspect the expected profile
+
+Using the model above, scan signal strength and record the conditional nuisance
+estimate and one-sided statistic at each point:
+
+```python
+best_asimov = model.fit_asimov()
+assert best_asimov.converged, best_asimov.status
+profile = []
+for mu in (0., .5, 1., 1.5, 2., 3.):
+    fit = model.fit_asimov(mu)
+    assert fit.converged, fit.status
+    profile.append((mu, fit.theta_hat["scale"], fit.deviance,
+                    model.q_mu_asimov(mu)))
+```
+
+Both methods generate the same nominal, potentially fractional, background-only
+counts as `expected_upper_limit()`. They accept the same optional `starts`.
+The conditional deviance and one-sided statistic are different: the latter
+subtracts the global deviance and is zero below the best-fit strength.
+
 ## Tester handoff
 
 Run `python -m pytest -q -W error tests/test_statistics.py tests/test_statistics_nuisance.py`.
@@ -69,3 +90,11 @@ fully absorbs the signal cannot produce a finite limit. For future physical
 callbacks, independently validate fit convergence from multiple starts and
 the profile shape across the tested signal-strength range before using a
 reported limit. Coverage and physical nuisance propagation are out of scope.
+
+For the Asimov diagnostics, independently check the fitted nuisance and
+deviance against the analytic two-bin example in the regression tests. Check
+that the public profile reaches the existing threshold at the expected limit,
+including with fractional nominal counts, and that observed-data methods
+still reject those counts. When the best-fit signal strength is positive,
+verify that the statistic is zero below it even if the conditional deviance
+is higher.
